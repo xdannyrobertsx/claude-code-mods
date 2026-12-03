@@ -67,14 +67,17 @@ can't read it..
 the mod api doesn't hand over the path, and claude code's security guard skips a
 mod's classic hooks, which are the only events
 that carry it. so the mod rebuilds the path from
-claude code's folder layout and looks for it under
-`/private/tmp` and `/tmp`:
+claude code's folder layouts and looks for it
+under `/private/tmp` and `/tmp`. newer claude code
+files it under a 12-digit number made from the
+session id; older ones, under the project folder:
 
 ```
+<tmp>/claude-<uid>/s/<12 digits from the session id>/scratchpad
 <tmp>/claude-<uid>/<project path, non-alphanumerics as dashes>/<session id>/scratchpad
 ```
 
-the project folder in that path is the one the
+the project folder in the second path is the one the
 session *started* in, which can differ from the
 current folder (say u changed directory, or a
 spare folder got deleted). if the guess misses,

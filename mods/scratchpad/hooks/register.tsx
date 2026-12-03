@@ -12,6 +12,8 @@ const LEFT_OUT = '…'
 const FOLDER_CLOSED = '📁'
 const FOLDER_OPEN = '📂'
 const TMP_DIRS = ['/private/tmp', '/tmp']
+const SHORT_LAYOUT_DIR = 's'
+const SHORT_ID_DIGITS = 12
 
 const root = atom({ plugin: 'scratchpad', key: 'root' } as const, null as string | null)
 const entries = atom({ plugin: 'scratchpad', key: 'entries' } as const, [] as Entry[])
@@ -20,12 +22,30 @@ const isOpen = atom({ plugin: 'scratchpad', key: 'isOpen' } as const, false)
 
 const toProjectSlug = (dir: string) => dir.replace(/[^a-zA-Z0-9]/g, '-')
 
+// Mirrors Claude Code's own derivation: the first 8 bytes of the SHA-256 of the lowercased
+// session id, as a big-endian number, reduced to its last SHORT_ID_DIGITS digits.
+const toShortSessionId = async (sessionId: string) => {
+  const bytes = new TextEncoder().encode(sessionId.toLowerCase())
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  const leadingNumber = new DataView(digest).getBigUint64(0)
+  return String(leadingNumber % 10n ** BigInt(SHORT_ID_DIGITS)).padStart(SHORT_ID_DIGITS, '0')
+}
+
+const firstExisting = async ($: EngineInterface, paths: string[]) => {
+  for (const path of paths) {
+    if (await $.fs.exists(path)) return path
+  }
+  return null
+}
+
 // A mod can't be told the scratchpad path: $ doesn't expose it, and Claude Code's guard
 // (cc-plugin-sec-default) bypasses a mod's classic hooks, the only events carrying scratchpad_dir.
-// So this rebuilds the harness's layout:
+// So this rebuilds the harness's two layouts, the short one first:
+// <tmp>/claude-<uid>/s/<short session id>/scratchpad
 // <tmp>/claude-<uid>/<project path, non-alphanumerics as dashes>/<session id>/scratchpad
 const findScratchpad = async ($: EngineInterface): Promise<string | null> => {
   const [id, projectRoot, cwd] = await Promise.all([$.session.id(), $.session.root(), $.session.cwd()])
+  const shortId = await toShortSessionId(id)
   const slugs = [...new Set([projectRoot, cwd])].map(toProjectSlug)
 
   for (const tmp of TMP_DIRS) {
@@ -33,10 +53,11 @@ const findScratchpad = async ($: EngineInterface): Promise<string | null> => {
     const userDirs = tmpEntries.filter(child => child.name.startsWith('claude-'))
 
     for (const userDir of userDirs) {
-      for (const slug of slugs) {
-        const path = `${tmp}/${userDir.name}/${slug}/${id}/scratchpad`
-        if (await $.fs.exists(path)) return path
-      }
+      const base = `${tmp}/${userDir.name}`
+      const shortPath = `${base}/${SHORT_LAYOUT_DIR}/${shortId}/scratchpad`
+      const slugPaths = slugs.map(slug => `${base}/${slug}/${id}/scratchpad`)
+      const found = await firstExisting($, [shortPath, ...slugPaths])
+      if (found !== null) return found
     }
 
     // The slug is keyed to the folder the session *started* in, which root()/cwd() stop
