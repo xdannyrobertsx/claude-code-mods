@@ -5,13 +5,17 @@ description: how the scratchpad sidebar finds the session's scratchpad, what it 
 tags: [mods, scratchpad]
 sources:
   - id: code
-    resource: mods/scratchpad/hooks/register.tsx · findScratchpad, locateRoot, refresh, readNearestFirst, readFolder, toggleFolder, toggleSidebar
+    resource: mods/scratchpad/hooks/register.tsx · findScratchpad, toShortSessionId, locateRoot, refresh, readNearestFirst, readFolder, toggleFolder, toggleSidebar
     title: the hooks module
-    last_modified: 2026-11-25T00:00:00Z
+    last_modified: 2026-12-03T00:00:00Z
   - id: tests
     resource: mods/scratchpad/tests/scratchpad.test.ts
-    title: the tests (46 pass)
-    last_modified: 2026-11-25T00:00:00Z
+    title: the tests (52 pass)
+    last_modified: 2026-12-03T00:00:00Z
+  - id: binary
+    resource: claude code 2.1.335 binary · the function that names the short scratchpad folder
+    title: claude code's short scratchpad layout
+    last_modified: 2026-12-03T00:00:00Z
   - id: live
     resource: claude --plugin-dir mods/scratchpad, claude code 2.1.325
     title: live session, run by the repo owner
@@ -33,19 +37,31 @@ one are classic hooks, which never reach a mod
 (see
 [mod api traps](../mod-api-traps.md#a-mods-classic-hooks-dont-run)).
 so `findScratchpad` rebuilds it from claude code's
-layout:[^code]
+two layouts, trying the short one first:[^code]
 
 ```
+<tmp>/claude-<uid>/s/<short id>/scratchpad
 <tmp>/claude-<uid>/<slug>/<session id>/scratchpad
 ```
 
 - `<tmp>` is `/private/tmp`, then `/tmp`; `<uid>`
   is any folder there starting `claude-`.
+- `<short id>` is what claude code 2.1.335 names
+  the folder: the sha-256 of the lowercased
+  session id, its first 8 bytes read as one
+  big-endian number, kept to its last 12 digits
+  and padded with leading zeros
+  (`toShortSessionId`).[^binary] claude code still
+  uses the long layout in some cases, such as
+  when that folder already exists, so the mod
+  checks both.
 - `<slug>` is the project root, and the working
   directory if different, with every
   non-alphanumeric character turned into `-`.
 - the first path that exists wins. a live
-  session's scratchpad matched this layout.[^live]
+  session's scratchpad matched the long layout on
+  2.1.325,[^live] and three live sessions' short
+  ids matched their folders on 2.1.335.[^binary]
 - sessions without a scratchpad (`claude -p` runs)
   find nothing, and the pane says "Couldn't find
   this session's scratchpad."
@@ -125,6 +141,11 @@ both the terminal and desktop surfaces.[^tests]
 
 [^live]: live: the repo owner's session found its
     scratchpad at a path of this shape.
+
+[^binary]: binary: the function and its `s` folder
+    constant, read from the 2.1.335 binary, and
+    its result checked against three sessions'
+    scratchpad folders on 2026-12-03.
 
 [^tests]: tests: `fakeHost` and the surface loop;
     the huge-folder tests use a folder of 2000+

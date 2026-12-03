@@ -2,7 +2,13 @@ import { expect, test } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 import type { FsEntry, On, RenderSurface } from 'claude-code'
 
-const ROOT = '/private/tmp/claude-502/-proj/sess-1/scratchpad'
+const USER_DIR = '/private/tmp/claude-502'
+const SESSION_ID = 'sess-1'
+const ROOT = `${USER_DIR}/-proj/${SESSION_ID}/scratchpad`
+const REAL_SESSION_ID = 'b25cfda4-b722-430b-9ce6-d79439ba69d7'
+const REAL_SHORT_SCRATCHPAD = `${USER_DIR}/s/907799370891/scratchpad`
+const SESSION_ID_WITH_A_SHORT_HASH = '00000000-0000-4000-9122-10f47deb5116'
+const ZERO_PADDED_SHORT_SCRATCHPAD = `${USER_DIR}/s/035403442020/scratchpad`
 const SCROLL = { offset: 0, bodyRows: 20 }
 const TERMINAL_COLUMNS = 254
 const FIFTH_OF_TERMINAL = 51
@@ -41,8 +47,12 @@ const HUGE_FOLDER_BESIDE_A_FOLDER: Record<string, FsEntry[]> = {
 
 const leftOutMarkerOf = (dir: string) => `${dir}/`
 
-const fakeHost = (on: On, { hasScratchpad = true, startedIn = '-proj', tree = TREE } = {}) => {
-  const scratchpad = `/private/tmp/claude-502/${startedIn}/sess-1/scratchpad`
+const firstFolderUnder = (parent: string, path: string) => path.slice(parent.length + 1).replace(/\/.*$/, '')
+
+const fakeHost = (
+  on: On,
+  { hasScratchpad = true, sessionId = SESSION_ID, scratchpad = ROOT, tree = TREE } = {},
+) => {
   const host = {
     isUp: false,
     openedColumns: undefined as number | undefined,
@@ -50,12 +60,12 @@ const fakeHost = (on: On, { hasScratchpad = true, startedIn = '-proj', tree = TR
     toasts: [] as string[],
   }
 
-  on('session.id', () => ({ value: 'sess-1' }))
+  on('session.id', () => ({ value: sessionId }))
   on('session.root', () => ({ value: '/proj' }))
   on('session.cwd', () => ({ value: '/proj' }))
   const listing = (path: string) => {
     if (path === '/private/tmp') return TMP_FOLDERS
-    if (path === '/private/tmp/claude-502') return [entry(startedIn, 'dir')]
+    if (path === USER_DIR) return [entry(firstFolderUnder(USER_DIR, scratchpad), 'dir')]
     return tree[path.replace(scratchpad, ROOT)] ?? []
   }
 
@@ -275,10 +285,28 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 
   test(`it finds a scratchpad filed under the folder the session started in (${surface})`, async ($, on) => {
-    fakeHost(on, { startedIn: '-somewhere-else' })
+    const started = `${USER_DIR}/-somewhere-else/${SESSION_ID}/scratchpad`
+    fakeHost(on, { scratchpad: started })
     const pane = await openPane($, surface)
-    const started = '/private/tmp/claude-502/-somewhere-else/sess-1/scratchpad'
     expect(await pane.find({ key: `${started}/out/a.txt` })).toBeDefined()
+  })
+
+  test(`it finds a scratchpad filed under the session's short id (${surface})`, async ($, on) => {
+    fakeHost(on, { sessionId: REAL_SESSION_ID, scratchpad: REAL_SHORT_SCRATCHPAD })
+    const pane = await openPane($, surface)
+    expect(await pane.find({ key: `${REAL_SHORT_SCRATCHPAD}/out/a.txt` })).toBeDefined()
+  })
+
+  test(`the short id ignores the session id's case (${surface})`, async ($, on) => {
+    fakeHost(on, { sessionId: REAL_SESSION_ID.toUpperCase(), scratchpad: REAL_SHORT_SCRATCHPAD })
+    const pane = await openPane($, surface)
+    expect(await pane.find({ key: `${REAL_SHORT_SCRATCHPAD}/out/a.txt` })).toBeDefined()
+  })
+
+  test(`a short id below twelve digits keeps its leading zeros (${surface})`, async ($, on) => {
+    fakeHost(on, { sessionId: SESSION_ID_WITH_A_SHORT_HASH, scratchpad: ZERO_PADDED_SHORT_SCRATCHPAD })
+    const pane = await openPane($, surface)
+    expect(await pane.find({ key: `${ZERO_PADDED_SHORT_SCRATCHPAD}/out/a.txt` })).toBeDefined()
   })
 
   test(`a session without a scratchpad says it couldn't find one (${surface})`, async ($, on) => {
